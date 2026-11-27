@@ -60,10 +60,13 @@ Requires Omarchy 4 (Hyprland 0.56+, `omarchy-shell`). Install it from the
 omarchy plugin add https://github.com/typecraft-dev/oma-cast --enable
 ~/.config/omarchy/plugins/typecraft.omacast/bin/omacast install   # link the omacast CLI into ~/.local/bin
 omacast setup hyprland                                              # bind Alt+Space
+omacast setup hyprland --default                                    # optional: make omacast the Super+Space launcher
 omacast doctor                                                      # check everything is wired up
 ```
 
-Press **Alt+Space**. Super+Space stays the Omarchy menu.
+Press **Alt+Space**. Super+Space stays the Omarchy menu unless you run
+`omacast setup hyprland --default`, which gives the key to omacast (the menu
+stays on Super+Shift+code:201 and the bar's menu button).
 
 `omacast setup hyprland` lists what it will change and asks before changing it. It writes
 `~/.config/hypr/omacast.lua` and appends one `require("hypr.omacast")` line to

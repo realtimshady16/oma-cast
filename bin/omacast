@@ -42,7 +42,9 @@ Setup
   install                Enable the plugin and link this CLI into ~/.local/bin
                          (a development checkout is also linked into omarchy-shell)
   uninstall              Disable and remove the plugin, offering to remove the hotkey
-  setup hyprland [--yes] Bind Alt+Space to the launcher in ~/.config/hypr/omacast.lua
+  setup hyprland [--yes] [--default]
+                         Bind Alt+Space to the launcher in ~/.config/hypr/omacast.lua;
+                         --default also moves Super+Space from the Omarchy menu to omacast
   build-search           Build the optional flea-search helper (needs Rust/cargo)
   doctor                 Check that the pieces are in place
 
@@ -214,8 +216,14 @@ cmd_dev() {
 }
 
 cmd_setup_hyprland() {
-  local assume_yes=0
-  [[ ${1:-} == --yes || ${1:-} == -y ]] && assume_yes=1
+  local assume_yes=0 default_launcher=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --yes|-y) assume_yes=1 ;;
+      --default) default_launcher=1 ;;
+      *) die "usage: omacast setup hyprland [--yes] [--default]" ;;
+    esac
+  done
   local main="$hypr_dir/hyprland.lua" file="$hypr_dir/omacast.lua" legacy="$hypr_dir/$LEGACY_NAME.lua"
   [[ -f $main ]] || die "no $main; this setup targets Lua-configured Hyprland (hyprctl version: $(hyprctl version 2>/dev/null | head -1))"
 
@@ -228,6 +236,21 @@ cmd_setup_hyprland() {
     die "unbind it first, or write $file yourself with another key"
   fi
 
+  # --default: Super+Space is the Omarchy menu in the packaged defaults, and
+  # omacast.lua (loaded after them) unbinds it. Only a binding of your own,
+  # outside omacast.lua, would get in the way.
+  local add_super_space=0
+  if (( default_launcher )); then
+    conflicts=$(grep -rnE '"SUPER \+ SPACE"|SUPER, ?SPACE' "$hypr_dir" 2>/dev/null |
+      grep -vF -e "$file:" -e "$legacy:" | grep -vE '^\S+:[0-9]+:\s*(--|#)')
+    if [[ -n $conflicts ]]; then
+      echo "Super+Space is already bound in your config:" >&2
+      echo "$conflicts" >&2
+      die "unbind it first, or run without --default"
+    fi
+    grep -qs '"SUPER + SPACE", "omacast launcher"' "$file" || add_super_space=1
+  fi
+
   local legacy_require=0 needs_require=1 plan=()
   grep -qE '^\s*require\("hypr\.oma-cast"\)' "$main" && legacy_require=1
   grep -qE '^\s*require\("hypr\.omacast"\)' "$main" && needs_require=0
@@ -238,6 +261,7 @@ cmd_setup_hyprland() {
   else
     plan+=("write $file, binding Alt+Space to omacast:toggle")
   fi
+  (( add_super_space )) && plan+=("bind Super+Space to omacast:toggle in $file (the Omarchy menu keeps Super+Shift+code:201 and the bar button)")
   if (( legacy_require )); then
     plan+=("replace require(\"hypr.oma-cast\") with require(\"hypr.omacast\") in $main")
   elif (( needs_require )); then
@@ -273,6 +297,17 @@ LUA
     echo "wrote $file"
   fi
 
+  if (( add_super_space )); then
+    cat >>"$file" <<'LUA'
+-- Added by `omacast setup hyprland --default`. Super+Space was the Omarchy menu;
+-- it is still on Super+Shift+code:201 and the bar's menu button. Delete these
+-- lines to give Super+Space back to it.
+hl.unbind("SUPER + SPACE")
+o.bind("SUPER + SPACE", "omacast launcher", hl.dsp.global("omacast:toggle"), { submap_universal = true })
+LUA
+    echo "bound Super+Space in $file"
+  fi
+
   if (( legacy_require )); then
     sed -i -E 's/^(\s*)require\("hypr\.oma-cast"\)/\1require("hypr.omacast")/; s/^-- oma-cast launcher bindings$/-- omacast launcher bindings/' "$main"
     echo "updated the require in $main"
@@ -280,7 +315,11 @@ LUA
     printf '\nrequire("hypr.omacast")\n' >>"$main"
     echo "added require(\"hypr.omacast\") to $main"
   fi
-  hyprctl reload >/dev/null && echo "reloaded Hyprland; Alt+Space toggles omacast"
+  if (( default_launcher )); then
+    hyprctl reload >/dev/null && echo "reloaded Hyprland; Super+Space and Alt+Space toggle omacast"
+  else
+    hyprctl reload >/dev/null && echo "reloaded Hyprland; Alt+Space toggles omacast"
+  fi
 }
 
 # QML errors the shell logged for the plugin dir as it's loaded now: everything
@@ -366,8 +405,8 @@ case "${1:-}" in
   dev) cmd_dev ;;
   setup)
     case "${2:-}" in
-      hyprland) cmd_setup_hyprland "${3:-}" ;;
-      *) die "usage: omacast setup hyprland [--yes]" ;;
+      hyprland) cmd_setup_hyprland "${@:3}" ;;
+      *) die "usage: omacast setup hyprland [--yes] [--default]" ;;
     esac
     ;;
   doctor) cmd_doctor ;;
