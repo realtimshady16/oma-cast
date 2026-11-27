@@ -3,8 +3,10 @@ import Quickshell.Io
 import "../core/Calculator.js" as Calculator
 
 // Live inputs for core/Calculator.js: ECB exchange rates (SPEC §8: cached
-// daily, frankfurter.dev) and the current UTC offset of every time zone the
-// calculator knows. QML's JS engine has no Intl, so one bash process asks
+// daily, frankfurter.dev), optional extra rates for non-ECB currencies (AED,
+// NGN, … from the sibling `omafx` CLI, which owns that fetching and caching;
+// absent omafx simply means those codes have no rate), and the current UTC
+// offset of every time zone the calculator knows. QML's JS engine has no Intl, so one bash process asks
 // strftime for all of them (~40 ms).
 Item {
   id: data
@@ -14,11 +16,15 @@ Item {
   property bool ratesEnabled: true
 
   property var rates: null          // {base, date, rates: {CODE: perBase}}
+  property var extraRates: null     // {base, date, rates} from `omafx rates EUR`, or null
   property var zones: ({})          // IANA name -> minutes east of UTC
 
   property double ratesFetchedAt: 0
   property double ratesTriedAt: 0
   property double zonesAt: 0
+  property double extraFetchedAt: 0
+  property double extraTriedAt: 0
+  property bool extraMissingLogged: false
   property bool cacheRead: false
   property var request: null
 
@@ -26,6 +32,7 @@ Item {
   readonly property double ratesMaxAgeMs: 12 * 3600 * 1000     // ECB publishes once a working day
   readonly property double retryAfterMs: 30 * 60 * 1000
   readonly property double zonesMaxAgeMs: 10 * 60 * 1000       // catches DST switches
+  readonly property double extraMaxAgeMs: 3600 * 1000          // omafx keeps its own 12 h cache; this just re-reads it
 
   signal message(string level, string text, var metadata)
 
@@ -33,6 +40,9 @@ Item {
   function refresh() {
     var now = Date.now()
     if (now - data.zonesAt > data.zonesMaxAgeMs && !zoneProcess.running) zoneProcess.running = true
+    if (data.ratesEnabled && !extraProcess.running
+        && now - data.extraFetchedAt > data.extraMaxAgeMs && now - data.extraTriedAt > data.retryAfterMs)
+      data.fetchExtras()
     if (data.ratesEnabled && data.cacheRead && !data.request
         && now - data.ratesFetchedAt > data.ratesMaxAgeMs && now - data.ratesTriedAt > data.retryAfterMs)
       data.fetchRates()
@@ -43,6 +53,11 @@ Item {
     var out = {}
     for (var code in doc.rates) if (/^[A-Z]{3}$/.test(code) && typeof doc.rates[code] === "number" && doc.rates[code] > 0) out[code] = doc.rates[code]
     return { base: doc.base, date: String(doc.date || ""), rates: out }
+  }
+
+  function fetchExtras() {
+    data.extraTriedAt = Date.now()
+    extraProcess.running = true
   }
 
   function fetchRates() {
@@ -102,6 +117,31 @@ Item {
       data.refresh()
     }
     onLoadFailed: { data.cacheRead = true; data.refresh() }
+  }
+
+  // `omafx rates EUR --json`: one table from one source (open.er-api.com, else
+  // the community mirror). Exit 127 = omafx is not installed, which is fine.
+  Process {
+    id: extraProcess
+    command: ["bash", "-c",
+      "p=$(command -v omafx 2>/dev/null); [ -x \"$p\" ] || p=$HOME/.local/bin/omafx; [ -x \"$p\" ] || exit 127; exec \"$p\" rates EUR --json",
+      "omacast-omafx"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var parsed = null
+        try { parsed = data.validRates(JSON.parse(text)) } catch (e) { parsed = null }
+        if (!parsed) return
+        data.extraRates = parsed
+        data.extraFetchedAt = Date.now()
+        data.message("info", "extra exchange rates loaded", { date: parsed.date, currencies: Object.keys(parsed.rates).length })
+      }
+    }
+    onExited: function(exitCode) {
+      if (exitCode === 0 || data.extraMissingLogged) return
+      data.extraMissingLogged = true
+      if (exitCode === 127) data.message("info", "omafx not installed: non-ECB currencies have no rate", null)
+      else data.message("warning", "omafx rates failed", { exitCode: exitCode })
+    }
   }
 
   Process {

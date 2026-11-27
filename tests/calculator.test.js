@@ -82,6 +82,45 @@ test("currencies use the rates and need them only to convert", () => {
   assert.equal(result("$30 + 20%", Object.assign({}, env, { rates: null })), "$36.00")
 })
 
+test("non-ECB currencies use env.extraRates, and only when it shares the base", () => {
+  const extra = { base: "EUR", date: "2026-10-19", rates: { AED: 4.03, NGN: 1480, CLP: 1050 } }
+  const withExtra = Object.assign({}, env, { extraRates: extra })
+  assert.equal(result("10 usd to aed", withExtra), "35.90 AED")      // 10 / 1.1225 * 4.03
+  assert.equal(result("100 AED to eur", withExtra), "€24.81")
+  assert.equal(result("1000 eur to ngn", withExtra), "1,480,000.00 NGN")
+  assert.equal(result("10 eur to clp", withExtra), "10,500 CLP", "decimals: 0 is honoured for extras")
+  assert.equal(result("5 usd to aed", withExtra), "17.95 AED", "lowercase codes read as currencies")
+  assert.equal(result("10 usd to dirham", withExtra), "35.90 AED")
+  // no table, wrong base, or a code the table lacks: "no rate", never a guess
+  assert.equal(C.evaluate("10 usd to aed", env), null)
+  assert.equal(C.evaluate("10 usd to aed", Object.assign({}, env, { extraRates: { base: "USD", rates: { AED: 3.67 } } })), null)
+  assert.equal(C.evaluate("10 usd to sar", withExtra), null)
+  // still gated on the ECB table: extras alone never enable conversion
+  assert.equal(C.evaluate("10 aed to ngn", Object.assign({}, env, { rates: null, extraRates: extra })), null)
+})
+
+test("R is the rand sign when glued to an amount", () => {
+  const zar = Object.assign({}, env, { rates: { base: "EUR", date: "2026-10-19", rates: { USD: 1.1225, ZAR: 19.5 } } })
+  assert.equal(result("R500 in usd", zar), "$28.78")            // 500 / 19.5 * 1.1225
+  assert.equal(result("R 1,200.50 to usd", zar), "$69.11")
+  assert.equal(result("R2k to usd", zar), "$115.13")
+  assert.equal(result("10 usd to zar", zar), "R173.72", "rand displays with its sign")
+  assert.equal(result("R30 + 20%", zar), "R36.00")
+  assert.equal(result("R30 + R20", zar), "R50.00")
+  // not currencies: bare R, letters after the digits, words that start with R
+  assert.equal(C.evaluate("R", zar), null)
+  assert.equal(C.evaluate("R2D2", zar), null)
+  assert.equal(result("5 rem to px", zar), "80 px")
+  assert.equal(result("round(2.6)", zar), "3")
+})
+
+test("codes that are English words are not currencies", () => {
+  for (const word of ["all", "top", "mad", "pen", "cop", "sos", "mop", "lak", "cup", "gel"]) {
+    assert.equal(C.CURRENCIES[word.toUpperCase()] && C.CURRENCIES[word.toUpperCase()].extra, undefined, word)
+  }
+  assert.equal(C.CURRENCIES.ZAR.extra, undefined, "ZAR stays an ECB currency")
+})
+
 test("dates and durations", () => {
   assert.equal(result("3 days from now"), "Thursday, 22 October 2026 at 4:06 PM")
   assert.equal(result("2 weeks ago"), "Monday, 5 October 2026 at 4:06 PM")

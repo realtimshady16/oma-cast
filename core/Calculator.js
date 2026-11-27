@@ -5,7 +5,8 @@
 //   arithmetic      2+2, 3(4+5), 2^10, 5!, 10 mod 3, sqrt 16, sin(30°), 2pi
 //   percentages     20% of 50, 20% off 50, 20% on 50, $30 + 20%, 50 as a % of 200
 //   units           5 ft to cm, 60 mph in km/h, 1 GiB to MB, 100 °F to °C, 16px to rem
-//   currencies      10 usd to eur, €30 in £, $5k + 10%   (env.rates, ECB via frankfurter)
+//   currencies      10 usd to eur, €30 in £, $5k + 10%, R500 in $   (env.rates, ECB via frankfurter;
+//                   env.extraRates adds non-ECB codes such as AED or NGN, via omafx)
 //   dates           3 days from now, christmas - today, days until dec 25, 2 weeks ago
 //   time zones      time in tokyo, tokyo time, 3pm london to new york   (env.zones)
 //   bases           255 to hex, 0xff + 1, 10 in binary
@@ -282,12 +283,42 @@ var CURRENCIES = {
   RON: { symbol: "", names: ["leu", "lei", "romanian leu", "ron"] },
   ISK: { symbol: "", names: ["icelandic krona", "isk"], decimals: 0 },
   ILS: { symbol: "₪", names: ["shekel", "shekels", "ils"] },
-  ZAR: { symbol: "", names: ["rand", "south african rand", "zar"] },
+  ZAR: { symbol: "R", names: ["rand", "south african rand", "zar"] },
   THB: { symbol: "", names: ["baht", "thai baht", "thb"] },
   MYR: { symbol: "", names: ["ringgit", "myr"] },
   PHP: { symbol: "", names: ["philippine peso", "philippine pesos", "php"] },
   IDR: { symbol: "", names: ["rupiah", "indonesian rupiah", "idr"], decimals: 0 }
 }
+// Codes the ECB does not publish. Their rates come from env.extraRates (the
+// `omafx rates EUR` table); without it they are recognised but "no rate for X".
+// Curated, not all 130+: a bare lowercase three-letter word reads as a currency
+// (see the /^[a-z]{3}$/ rule below), so codes that are also English words (ALL,
+// TOP, MAD, PEN, COP, SOS, MOP, LAK, CUP, GEL) are deliberately left out. [D]
+var EXTRA_CURRENCIES = {
+  AED: { names: ["united arab emirates dirham", "uae dirham", "dirham", "dirhams"] },
+  SAR: { names: ["saudi riyal", "saudi riyals"] },
+  QAR: { names: ["qatari riyal", "qatari riyals"] },
+  KWD: { names: ["kuwaiti dinar", "kuwaiti dinars"] },
+  EGP: { names: ["egyptian pound", "egyptian pounds"] },
+  NGN: { names: ["nigerian naira", "naira"] },
+  KES: { names: ["kenyan shilling", "kenyan shillings"] },
+  GHS: { names: ["ghanaian cedi", "ghanaian cedis", "cedi", "cedis"] },
+  NAD: { names: ["namibian dollar", "namibian dollars"] },
+  BWP: { names: ["botswana pula", "pula"] },
+  ZMW: { names: ["zambian kwacha", "kwacha"] },
+  MZN: { names: ["mozambican metical", "metical"] },
+  ARS: { names: ["argentine peso", "argentine pesos"] },
+  CLP: { names: ["chilean peso", "chilean pesos"], decimals: 0 },
+  UAH: { names: ["ukrainian hryvnia", "hryvnia"] },
+  RUB: { names: ["russian ruble", "russian rubles", "ruble", "rubles", "rouble", "roubles"] },
+  KZT: { names: ["kazakhstani tenge", "tenge"] },
+  TWD: { names: ["new taiwan dollar", "new taiwan dollars", "taiwan dollar", "taiwan dollars"] },
+  VND: { names: ["vietnamese dong", "dong"], decimals: 0 },
+  PKR: { names: ["pakistani rupee", "pakistani rupees"] },
+  BDT: { names: ["bangladeshi taka", "taka"] },
+  LKR: { names: ["sri lankan rupee", "sri lankan rupees"] }
+}
+for (var _x in EXTRA_CURRENCIES) { EXTRA_CURRENCIES[_x].symbol = ""; EXTRA_CURRENCIES[_x].extra = true; CURRENCIES[_x] = EXTRA_CURRENCIES[_x] }
 var CURRENCY_SYMBOLS = { "$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₹": "INR", "₩": "KRW", "₺": "TRY", "₪": "ILS" }
 for (var _code in CURRENCIES) {
   var _c = CURRENCIES[_code]
@@ -449,6 +480,9 @@ function lex(input) {
       i += len; continue
     }
     if (CURRENCY_SYMBOLS[ch]) { tokens.push({ t: "cur", v: CURRENCY_SYMBOLS[ch] }); i++; continue }
+    // "R" is the rand sign, but only glued to an amount ("R500", "R 1,200.50", "R2k"):
+    // a bare capital R stays an identifier, so "R2D2" and words like "Rem" are untouched. [D]
+    if (ch === "R" && (m = /^R ?(?=(?:\d[\d,]*\.?\d*|\.\d+)k?(?![A-Za-z0-9]))/.exec(rest))) { tokens.push({ t: "cur", v: "ZAR" }); i += m[0].length; continue }
     if ((m = /^°\s*([CF])(?![a-zA-Z])/.exec(rest))) { tokens.push({ t: "id", v: "°" + m[1] }); i += m[0].length; continue }
     if (ch === "°") { tokens.push({ t: "id", v: "°" }); i++; continue }
     if (rest.indexOf("**") === 0) { tokens.push({ t: "op", v: "^" }); i += 2; continue }
@@ -491,6 +525,9 @@ function currencyFactor(unit) {
   if (!rates || !rates.rates) return 1
   if (unit.currency === rates.base) return 1
   var r = rates.rates[unit.currency]
+  // Non-ECB codes: only when quoted against the same base, never a guess.
+  var extra = ENV.extraRates
+  if (!r && extra && extra.base === rates.base && extra.rates) r = extra.rates[unit.currency]
   if (!r) throw new CalcError("no rate for " + unit.currency)
   return 1 / r
 }

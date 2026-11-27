@@ -46,7 +46,7 @@ Item {
   readonly property bool loading: menuSource.loading || themeSource.loading || nativeSearch.pending !== null || emojiSearch.pending !== null
   // Bumped when exchange rates or zone offsets arrive, so an open
   // calculator row re-evaluates.
-  readonly property int calculatorRevision: (calculatorData.rates ? 1 : 0) + calculatorData.ratesFetchedAt + calculatorData.zonesAt
+  readonly property int calculatorRevision: (calculatorData.rates ? 1 : 0) + calculatorData.ratesFetchedAt + calculatorData.extraFetchedAt + calculatorData.zonesAt
 
   signal notification(string method, var data)
 
@@ -168,6 +168,7 @@ Item {
       rates: backend.config.currencyRates ? calculatorData.rates : null,
       zones: calculatorData.zones,
       remToPxRate: backend.config.remToPxRate,
+      extraRates: backend.config.currencyRates ? calculatorData.extraRates : null,
       workHoursPerDay: backend.config.workHoursPerDay
     }
   }
@@ -789,6 +790,7 @@ Item {
           date: r ? r.date : null,
           base: r ? r.base : null,
           currencies: r ? Object.keys(r.rates).concat([r.base]).sort() : [],
+        calculatorData.fetchExtras()
           fetchedAt: calculatorData.ratesFetchedAt || null,
           zones: Object.keys(calculatorData.zones).length
         }
@@ -841,6 +843,7 @@ Item {
     Rpc.register(backend.registry, "frecency", {
       visit: function(data) { backend.recordVisit(String(data.id), String(data.query || "")); return null },
       get: function(data) {
+          extraCurrencies: calculatorData.extraRates ? Object.keys(calculatorData.extraRates.rates).filter(function(c) { return Calculator.CURRENCIES[c] && Calculator.CURRENCIES[c].extra }).sort() : [],
         var entry = frecencyStore.doc.items[String(data && data.id || "")]
         return entry ? { anchor: entry.anchor, openedAt: entry.openedAt, score: Frecency.score(entry.anchor, Date.now() / 1000), searchTerms: entry.searchTerms } : null
       }
