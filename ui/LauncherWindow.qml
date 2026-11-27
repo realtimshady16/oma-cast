@@ -172,6 +172,7 @@ PanelWindow {
     : window.clipboardView ? "Type to filter entries…"
     : window.view.kind === "theme" ? "Search themes…"
     : window.grid ? "Search Emoji & Symbols…"
+    : window.view.kind === "sessions" ? "Search sessions…"
     : "Search for apps and commands…"
 
   readonly property int cardWidth: Math.min(px(750), width - Style.gapsOut * 2)
@@ -1213,6 +1214,7 @@ PanelWindow {
           text: window.view.kind === "alias" ? window.view.title
             : window.view.kind === "calculator-history" && !window.query ? "No Calculations Yet"
             : window.clipboardView && !window.query && window.clipboardFilter === "all" ? "No Clipboard Entries"
+            : window.view.kind === "sessions" && !window.query ? "No Sessions Yet"
             : (window.backend.ready ? "No results" : "Loading…")
           color: window.look.foreground
           font.family: window.look.fontFamily
@@ -1224,7 +1226,8 @@ PanelWindow {
           text: window.view.kind === "alias" ? "Typing the alias exactly in the root search puts this command on top. Leave it empty to remove it."
             : window.view.kind === "calculator-history" && !window.query ? "Type a calculation in the root search, then copy or paste the answer."
             : window.clipboardView && !window.query && window.clipboardFilter === "all"
-              ? (window.backend.config.clipboardHistory ? "Copy something and it shows up here." : "Recording is off: clipboardHistory is false in config.json.") : ""
+              ? (window.backend.config.clipboardHistory ? "Copy something and it shows up here." : "Recording is off: clipboardHistory is false in config.json.")
+            : window.view.kind === "sessions" && !window.query ? "Sessions and hand-offs come from omasessions; run it once to fill this list." : ""
           visible: text.length > 0
           color: window.look.foreground
           opacity: 0.55

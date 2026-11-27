@@ -12,6 +12,7 @@ import "core/FleaSearch.js" as FleaSearch
 import "core/Frecency.js" as Frecency
 import "core/OmarchyMenu.js" as OmarchyMenu
 import "core/RootSearch.js" as RootSearch
+import "core/Sessions.js" as Sessions
 import "core/Calculator.js" as Calculator
 import "core/ClipboardHistory.js" as ClipboardHistory
 import "core/Themes.js" as Themes
@@ -43,7 +44,7 @@ Item {
   property var candidates: []
   property var candidatesById: ({})
   property int candidatesRevision: 0
-  readonly property bool loading: menuSource.loading || themeSource.loading || nativeSearch.pending !== null || emojiSearch.pending !== null
+  readonly property bool loading: menuSource.loading || themeSource.loading || nativeSearch.pending !== null || emojiSearch.pending !== null || sessionSource.running
   // Bumped when exchange rates or zone offsets arrive, so an open
   // calculator row re-evaluates.
   readonly property int calculatorRevision: (calculatorData.rates ? 1 : 0) + calculatorData.ratesFetchedAt + calculatorData.extraFetchedAt + calculatorData.zonesAt
@@ -116,6 +117,7 @@ Item {
     var apps = backend.appEntries()
     for (var i = 0; i < apps.length; i++) if (apps[i] && apps[i].id) next.push(RootSearch.appCandidate(apps[i]))
     next = next.concat(RootSearch.menuCandidates(menuSource.tree, menuSource.guards, menuSource.providerItems, backend.deps))
+    next = next.concat(Sessions.candidates({ sessions: sessionSource.rows }, Date.now(), Quickshell.env("HOME")))
     for (var b = 0; b < RootSearch.BUILTINS.length; b++) next.push(RootSearch.builtinCandidate(RootSearch.BUILTINS[b]))
     // A built-in that replaces an Omarchy command hides that command.
     var superseded = ({})
@@ -166,9 +168,9 @@ Item {
       localOffset: -new Date().getTimezoneOffset(),
       hour12: backend.hour12,
       rates: backend.config.currencyRates ? calculatorData.rates : null,
+      extraRates: backend.config.currencyRates ? calculatorData.extraRates : null,
       zones: calculatorData.zones,
       remToPxRate: backend.config.remToPxRate,
-      extraRates: backend.config.currencyRates ? calculatorData.extraRates : null,
       workHoursPerDay: backend.config.workHoursPerDay
     }
   }
@@ -536,6 +538,10 @@ Item {
           // and inline refresh when a script needs them.
           if (script.mode === "silent") return { close: true }
           return { toast: { style: "success", title: "Running " + script.title + "…" } }
+        case "session":
+          backend.recordVisit(id, query)
+          sessionLauncher.start(candidate)
+          return { pending: true }
       }
       throw new Error("Cannot open " + id)
     }
@@ -550,7 +556,9 @@ Item {
         return { close: true }
       case "copy-command":
       case "copy-id":
-        clipboard.copy(action === "copy-id" ? candidate.appId + ".desktop" : candidate.action)
+      case "copy-workspace":
+        clipboard.copy(action === "copy-id" ? candidate.appId + ".desktop"
+          : action === "copy-workspace" ? candidate.session.cwd : candidate.action)
         return { close: true, hud: "Copied to Clipboard" }
       case "favorite-add":
       case "favorite-remove":
@@ -671,6 +679,7 @@ Item {
         else if (view && view.kind === "clipboard") sections = ClipboardHistory.sections(backend.clipboardEntries(), query, String(data && data.filter || "all"), ctx.nowMs)
         else if (view && view.kind === "emoji") sections = Emoji.sections(backend.emoji.list, query, Object.assign(backend.emojiState(), { fleaHits: data.fleaHits || null }))
         else if (view && view.kind === "calculator-history") sections = RootSearch.historySections(calculatorStore.doc.history, query, ctx.nowMs, Calculator.filterHistory)
+        else if (view && view.kind === "sessions") sections = Sessions.viewSections({ sessions: sessionSource.rows }, query, Date.now(), Quickshell.env("HOME"))
         else {
           ctx.filter = String(data && data.filter || "all")
           if (query.trim() && ctx.filter === "all") ctx.calculation = backend.calculate(query)
@@ -781,6 +790,7 @@ Item {
       refreshCurrencies: function() {
         if (!backend.config.currencyRates) throw new Error("currencyRates is off in config.json")
         calculatorData.fetchRates()
+        calculatorData.fetchExtras()
         return null
       },
       getCurrencies: function() {
@@ -790,7 +800,7 @@ Item {
           date: r ? r.date : null,
           base: r ? r.base : null,
           currencies: r ? Object.keys(r.rates).concat([r.base]).sort() : [],
-        calculatorData.fetchExtras()
+          extraCurrencies: calculatorData.extraRates ? Object.keys(calculatorData.extraRates.rates).filter(function(c) { return Calculator.CURRENCIES[c] && Calculator.CURRENCIES[c].extra }).sort() : [],
           fetchedAt: calculatorData.ratesFetchedAt || null,
           zones: Object.keys(calculatorData.zones).length
         }
@@ -840,10 +850,14 @@ Item {
       }
     })
 
+    Rpc.register(backend.registry, "sessions", {
+      index: function() { return { rows: sessionSource.rows, running: sessionSource.running } },
+      probe: function() { return { sessionLauncher: typeof sessionLauncher, sessionSource: typeof sessionSource } }
+    })
+
     Rpc.register(backend.registry, "frecency", {
       visit: function(data) { backend.recordVisit(String(data.id), String(data.query || "")); return null },
       get: function(data) {
-          extraCurrencies: calculatorData.extraRates ? Object.keys(calculatorData.extraRates.rates).filter(function(c) { return Calculator.CURRENCIES[c] && Calculator.CURRENCIES[c].extra }).sort() : [],
         var entry = frecencyStore.doc.items[String(data && data.id || "")]
         return entry ? { anchor: entry.anchor, openedAt: entry.openedAt, score: Frecency.score(entry.anchor, Date.now() / 1000), searchTerms: entry.searchTerms } : null
       }
@@ -853,6 +867,7 @@ Item {
   Component.onCompleted: {
     registerServices()
     mkdirs.running = true
+    sessionSource.refresh()
   }
 
   onAppLibraryChanged: rebuildTimer.restart()
@@ -876,6 +891,7 @@ Item {
       scriptSource.refresh()
       calculatorData.refresh()
       backend.pruneClipboard()
+      sessionSource.refresh()
     }
   }
 
@@ -936,6 +952,18 @@ Item {
     id: menuSource
     onRevisionChanged: rebuildTimer.restart()
     onMessage: function(level, text, metadata) { backend.log(level, "omarchy-menu", text, metadata) }
+  }
+
+  SessionSource {
+    id: sessionSource
+    onRevisionChanged: rebuildTimer.restart()
+    onMessage: function(level, text, metadata) { backend.log(level, "sessions", text, metadata) }
+  }
+
+  SessionLauncher {
+    id: sessionLauncher
+    onPrepared: function(argv) { backend.emit("sessions.launchReady", { argv: argv }) }
+    onFailed: function(message) { backend.emit("sessions.launchFailed", { message: message }) }
   }
 
   JsonStore {

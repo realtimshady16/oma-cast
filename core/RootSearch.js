@@ -68,6 +68,15 @@ var BUILTINS = [
     keywords: ["calculator", "calc", "math", "history", "conversions"],
     run: { push: { kind: "calculator-history", title: "Calculator History" } },
     rootSearch: { when: "always" }
+  },
+  {
+    id: "builtin:sessions",
+    title: "Sessions",
+    subtitle: "Hand-offs & recent pi workspaces",
+    glyph: "\uf489",                     // nf-oct-terminal
+    keywords: ["sessions", "workspace", "handoff", "resume", "thinking", "pi"],
+    run: { push: { kind: "sessions", title: "Sessions" } },
+    rootSearch: { when: "always" }
   }
 ]
 
@@ -389,6 +398,8 @@ function actionsFor(candidate) {
     case "omarchy-link": primary = { id: "open", title: "Open Menu", icon: "" }; break
     case "fallback": primary = { id: "open", title: candidate.title, icon: "" }; break
     case "script": primary = { id: "open", title: "Run Script", icon: "\uf120" }; break
+    case "session":
+      primary = { id: "open", title: candidate.session && candidate.session.resume ? "Resume Session" : "Open Workspace" }; break
     default: primary = { id: "open", title: "Open Command", icon: "" }
   }
   primary.shortcut = "↵"
@@ -401,7 +412,9 @@ function actionsFor(candidate) {
 
   if (candidate.kind === "app") list.push({ id: "open-new", title: "Open New Window", shortcut: "Shift ↵", section: "primary", icon: "" })
   if (candidate.kind === "app") list.push({ id: "copy-id", title: "Copy Desktop ID", shortcut: "Ctrl Shift C", section: "copy", icon: "" })
-  if (candidate.kind === "omarchy-action") list.push({ id: "copy-command", title: "Copy Command", shortcut: "Ctrl Shift C", section: "copy", icon: "" })
+
+  if (candidate.kind === "omarchy-action") list.push({ id: "copy-command", title: "Copy Command", shortcut: "Ctrl Shift C", section: "copy", icon: "" })
+  if (candidate.kind === "session") list.push({ id: "copy-workspace", title: "Copy Workspace Path", shortcut: "Ctrl Shift C", section: "copy", icon: "" })
 
   if (candidate.favoriteOrder === null || candidate.favoriteOrder === undefined) {
     list.push({ id: "favorite-add", title: "Add to Favorites", shortcut: "Ctrl Shift F", section: "favorites", icon: "" })
@@ -494,6 +507,11 @@ function aboutFor(c, nowMs) {
   if (c.kind === "omarchy-action") add("Command", c.action)
   if (c.kind === "omarchy-link") add("Opens", c.target)
   if (c.kind === "script") { add("Script", c.script.path); add("Mode", c.script.mode) }
+  if (c.kind === "session" && c.session) {
+    add("Workspace", c.session.cwd)
+    add("Harness", c.session.harness)
+    add("Updated", c.session.updated)
+  }
   add("URL", c.url || (c.run && c.run.url))
   add("Arguments", (c.arguments || []).map(function(a) { return a.name + (a.required ? "" : " (optional)") }).join(", "))
   add("Keywords", (c.keywords || []).join(", "))

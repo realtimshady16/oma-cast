@@ -768,7 +768,7 @@ Repo layout [D]:
 
 ### Phase 0: Skeleton and IPC (Quickshell build, §2.0) [D]
 - Omarchy shell plugin `typecraft.omacast` (`plugin/`, kind `menu` so the shell hands it the shared app library, `keepLoaded`). `bin/omacast install` links it into `~/.config/omarchy/plugins/` and enables it.
-- Launcher surface (750×475, 66 header, 42 footer) on the active Omarchy theme. It starts hidden and is toggled by `omacast toggle`, `omarchy-shell omacast toggle` or the global shortcut `omacast:toggle` (`omacast setup hyprland` binds Alt+Space).
+- Launcher surface (750×475, 66 header, 42 footer) on the active Omarchy theme. It starts hidden and is toggled by `omacast toggle`, `omarchy-shell omacast toggle` or the global shortcut `omacast:toggle` (`omacast setup hyprland` binds Alt+Space; `--default` also takes Super+Space from the Omarchy menu).
 - In-process backend: method registry with Raycast names, `system.healthPing`, `system.healthDatabase`, `system.info`, `system.getPaths`, `settings.getGeneralSettings` / `updateGeneralSettings`, and notifications. The footer shows a live `system.healthPing` round trip.
 - XDG paths (§6.3), `config.json` (hot reload), logging to the shell log, and versioned JSON stores with a migrations framework.
 - **Accept:** `omacast toggle` shows and hides in under 100 ms warm, measured from the CLI call to Hyprland's `openlayer`/`closelayer` event (`tests/smoke.sh`). A backend error or an unreadable store never takes the launcher down: calls answer `{ok:false,error}`, and the store goes read-only without overwriting the file, then recovers when the file is fixed. `node --test tests/` covers the registry, paths, migrations and logging.

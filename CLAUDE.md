@@ -90,7 +90,7 @@ omacast toggle | show | hide
 omacast run <commandId>             # Phase 1+
 omacast call <method> [json]        # any backend method, e.g. omacast call system.info
 omacast doctor
-omacast setup hyprland [--yes]      # asks, then writes ~/.config/hypr/omacast.lua (Alt+Space) and requires it from hyprland.lua
+omacast setup hyprland [--yes] [--default]  # asks, then writes ~/.config/hypr/omacast.lua (Alt+Space) and requires it from hyprland.lua; --default also moves Super+Space from the Omarchy menu to omacast
 
 qs log -n -p "$OMARCHY_PATH/shell" -t 50    # shell log; our lines start with [omacast]
 ```
@@ -162,6 +162,28 @@ Works:
 - **Tests:** root search, calculator and privacy coverage (`node --test tests/*.test.js`).
 
 **Default-agent hand-off:** removed 2026-11-02 after the marketplace review; it exposed the question in process arguments (SPEC §2.0).
+
+**Sessions provider (fork, 2026-11-06):** session topics as launcher rows — hand-off
+dumps (`*.handoff/*.md` under ~/thinking, ~/Projects/*, ~/Work via the sibling `omasessions`)
+tool in `~/.local/bin/omasessions`, bash+jq, index into `~/.local/share/omasessions/index.json`)
+plus the most recent pi session per working directory. Provider
+`services/SessionSource.qml` runs `omasessions generate --stdout` (fresh on every open
+and at load), `core/Sessions.js` is the pure logic (parse → candidates → recency
+sections → argv), launched via `omarchy-launch-tui --app-id=oma.sessions env -C <cwd> <agent>`
+(the agent is Omarchy's default agent, read live by the preflight — changing it in
+Omarchy Settings applies without a rebuild; a row's harness field is only a search
+keyword. One exception: pi session files resume only in pi, so resume rows always
+run `pi --session <file>` regardless of the default). A pushed "Sessions" view
+groups rows by recency; searched rows carry the generic actions (favorites, alias,
+disable) plus Reveal/Edit/Copy workspace path; Ctrl+K shows Resume/Open + Copy. RPC:
+`sessions.index` (rows) and `sessions.probe` (service object check); preflight is
+`SessionLauncher.qml` with `Sessions.preflightScript()` (checks terminal tooling,
+reads and echoes the default agent; argv is built from the candidate only after the
+preflight succeeds, so the live agent name is used). Acceptance: tests/sessions.test.js
+(11 tests, incl. live preflight fixtures), full suite 115/115, headless verified via
+`omacast call sessions.index` and a real performAction launch, preflight verified live
+(echoes `pi`). Note: tests/omarchy-menu.test.js updated for Omarchy's style→appearance rename
+in the shipped menu (pre-existing breakage, not sessions work).
 
 Stubbed / not yet:
 - No settings window, so you can't re-enable a disabled command except with Undo on the toast (Ctrl+T) or by editing `~/.local/share/omacast/db/settings.json` (delete its `enabled: false`). That's Phase 2.
